@@ -1,0 +1,48 @@
+# Environment & secrets
+.env
+.env.local
+*.key
+
+# Python virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local model & Hugging Face caches
+.cache/
+huggingface_cache/
+
+# Local vector indexes & personal reports
+vector_store/
+faiss_index/
+*.faiss
+*.pkl
+reports/
+uploads/
+temp/
+
+# Temporary & OS files
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE settings
+.vscode/
+.idea/
+
+# Optional local Streamlit secrets
+.streamlit/secrets.toml

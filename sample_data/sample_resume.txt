@@ -1,0 +1,34 @@
+Aarav Mehta
+B.E. Computer Engineering (Final Year, 2027) | Fictional Demo Resume
+Example Institute of Technology | CGPA: 8.6 / 10
+Email: aarav.mehta.demo@example.com | Phone: +91 9876543210
+GitHub: https://github.com/example-aarav
+
+EDUCATION
+- Bachelor of Engineering in Computer Engineering, Example Institute of Technology (2023 - 2027)
+
+TECHNICAL SKILLS
+- Programming Languages: Java, Python, SQL, JavaScript
+- Frameworks & Libraries: Spring Boot, React, Flask
+- Databases: MySQL, Postgres
+- Tools & Technologies: Git, GitHub, Postman, REST APIs, Linux
+- Core Subjects: Data Structures and Algorithms, Object-Oriented Programming, DBMS, Operating Systems
+
+PROJECTS
+1. CampusEventHub (Spring Boot, Java, Postgres, React, REST APIs)
+   - Built a web application for college clubs to publish events and manage student registrations.
+   - Designed RESTful endpoints for event creation, search filtering, and registration tracking.
+   - Used Spring Data JPA with relational schema normalization for users, clubs, and events.
+
+2. StudyNote Search (Python, Flask, SQLite, Git)
+   - Created a lightweight keyword search portal for organizing semester revision PDFs and markdown notes.
+   - Added topic tags and simple pagination for faster note lookup.
+
+INTERNSHIPS
+- Backend Development Intern, BrightCode Labs (May 2026 - July 2026)
+  - Implemented unit tests using JUnit for existing Spring Boot service classes.
+  - Assisted with API debugging and SQL query optimization on staging databases.
+
+CERTIFICATIONS
+- Oracle Cloud Infrastructure Foundations Associate (2025)
+- NPTEL Database Management Systems (Elite Certificate, 2025)

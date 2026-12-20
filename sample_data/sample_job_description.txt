@@ -1,0 +1,36 @@
+Company: NimbusTech Systems (Fictional)
+Role: Junior Backend Software Engineer (Campus Hire 2027)
+Location: Bengaluru / Hybrid
+Experience: 0-1 years (Final-year engineering students eligible)
+
+About the Role
+We are looking for a motivated Computer Engineering graduate to join our platform engineering team building reliable backend services and REST APIs.
+
+Required Technical Skills (Mandatory)
+- Java
+- Spring Boot
+- REST APIs
+- SQL
+- PostgreSQL
+- Docker
+- Git
+- Data Structures and Algorithms
+
+Preferred Technical Skills (Nice to Have)
+- Amazon Web Services
+- Redis
+- CI/CD
+- Kubernetes
+- System Design Basics
+
+Responsibilities
+- Design, build, and maintain scalable backend APIs using Java and Spring Boot.
+- Write clean SQL queries and optimize relational database schemas in PostgreSQL.
+- Containerize backend microservices using Docker for consistent testing and deployment.
+- Write automated unit and integration tests and participate in code reviews.
+- Debug production issues using logs and monitor API performance.
+
+Required Qualifications
+- B.E./B.Tech in Computer Science, Computer Engineering, or related branch.
+- Strong foundation in OOP, DBMS, Operating Systems, and Computer Networks.
+- Good problem-solving, communication, and teamwork skills.

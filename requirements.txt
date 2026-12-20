@@ -1,0 +1,23 @@
+# Core GenAI & LangChain Framework
+langchain>=1.0.0,<2.0.0
+langchain-core>=1.0.0,<2.0.0
+langchain-community>=0.4.0,<1.0.0
+langchain-text-splitters>=1.0.0,<2.0.0
+langchain-google-genai>=4.0.0,<5.0.0
+langchain-huggingface>=0.3.0,<2.0.0
+
+# Structured Outputs
+pydantic>=2.7.0,<3.0.0
+
+# Local Embeddings (Hugging Face sentence-transformers)
+sentence-transformers>=3.0.0,<6.0.0
+
+# Vector Database (CPU build suitable for student laptops)
+faiss-cpu>=1.8.0,<2.0.0
+
+# Document Loading
+pypdf>=5.0.0,<7.0.0
+
+# Frontend & Environment Management
+streamlit>=1.45.0,<2.0.0
+python-dotenv>=1.0.0,<2.0.0
