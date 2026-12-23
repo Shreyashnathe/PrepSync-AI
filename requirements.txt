@@ -1,3 +1,7 @@
+# Use CPU-only PyTorch wheels on Linux cloud hosts (avoids 2+ GB CUDA downloads)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2.0,<3.0.0
+
 # Core GenAI & LangChain Framework
 langchain>=1.0.0,<2.0.0
 langchain-core>=1.0.0,<2.0.0
@@ -12,12 +16,14 @@ pydantic>=2.7.0,<3.0.0
 # Local Embeddings (Hugging Face sentence-transformers)
 sentence-transformers>=3.0.0,<6.0.0
 
-# Vector Database (CPU build suitable for student laptops)
+# Vector Database (CPU build suitable for student laptops & cloud free tiers)
 faiss-cpu>=1.8.0,<2.0.0
 
 # Document Loading
 pypdf>=5.0.0,<7.0.0
 
-# Frontend & Environment Management
+# Frontend, Charts & Environment Management
 streamlit>=1.45.0,<2.0.0
+altair>=5.0.0,<7.0.0
+pandas>=2.0.0,<3.0.0
 python-dotenv>=1.0.0,<2.0.0

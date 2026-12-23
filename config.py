@@ -127,11 +127,27 @@ PRIVACY_NOTICE = (
 )
 
 
+def _read_setting(name: str, default: str = "") -> str:
+    """Read config from environment variables first, falling back to Streamlit secrets."""
+    val = os.getenv(name, "").strip()
+    if val:
+        return val
+    try:
+        import streamlit as st
+
+        if name in st.secrets:
+            return str(st.secrets[name]).strip()
+    except Exception:
+        # Safe fallback when running outside Streamlit or without a secrets.toml file.
+        pass
+    return default
+
+
 def get_google_api_key() -> str:
-    """Return the configured Gemini API key from environment variables."""
-    return os.getenv("GOOGLE_API_KEY", "").strip()
+    """Return the configured Gemini API key from env vars or Streamlit secrets."""
+    return _read_setting("GOOGLE_API_KEY", "")
 
 
 def get_gemini_model() -> str:
-    """Return the configured Gemini model name from environment variables."""
-    return os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    """Return the configured Gemini model name from env vars or Streamlit secrets."""
+    return _read_setting("GEMINI_MODEL", DEFAULT_GEMINI_MODEL) or DEFAULT_GEMINI_MODEL
