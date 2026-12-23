@@ -62,7 +62,7 @@ from src.question_generator import (
     generate_interview_questions,
     generate_mock_question,
 )
-from src.rag_chain import get_llm, stream_study_answer
+from src.rag_chain import call_with_model_fallback, get_llm, stream_study_answer
 from src.roadmap_generator import generate_preparation_roadmap
 from src.skill_analyzer import analyze_skill_gap, analyze_skill_gap_deterministic, normalize_skill
 from src.text_splitter import split_documents
@@ -655,11 +655,12 @@ def get_reusable_llm(
     max_output_tokens: int = MAX_TOKENS_RAG,
     streaming: bool = False,
     temperature: float = DEFAULT_TEMPERATURE,
+    model_name: str | None = None,
 ) -> Any:
     api_key = get_google_api_key()
     key_hash = sha256_bytes(api_key.encode("utf-8"))[:12]
     return _get_cached_llm_resource(
-        model_name=get_gemini_model(),
+        model_name=(model_name or get_gemini_model()).strip(),
         temperature=temperature,
         max_output_tokens=max_output_tokens,
         streaming=streaming,
@@ -918,14 +919,21 @@ def run_profile_analysis() -> None:
 
             st.write("Extracting resume and job requirements concurrently...")
             t_llm = time.perf_counter()
-            llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_PROFILE)
-            resume_analysis, jd_analysis = analyze_resume_and_jd(
-                resume_text=resume_text,
-                jd_text=jd_text,
-                llm=llm,
-                company_name=company_name,
-                job_role=job_role,
+            primary_model = get_gemini_model()
+            (resume_analysis, jd_analysis), used_model = call_with_model_fallback(
+                operation=lambda model_llm: analyze_resume_and_jd(
+                    resume_text=resume_text,
+                    jd_text=jd_text,
+                    llm=model_llm,
+                    company_name=company_name,
+                    job_role=job_role,
+                ),
+                llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_PROFILE, model_name=m),
+                primary_model=primary_model,
             )
+            active_llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_PROFILE, model_name=used_model)
+            if used_model != primary_model:
+                st.write(f"Note: `{primary_model}` was busy — switched automatically to `{used_model}`.")
             llm_ms = (time.perf_counter() - t_llm) * 1000.0
 
             st.write("Calculating skill coverage and recommendations...")
@@ -934,12 +942,19 @@ def run_profile_analysis() -> None:
             recs_warning = ""
             try:
                 from src.skill_analyzer import enrich_skill_gap_with_recommendations
-                skill_gap = enrich_skill_gap_with_recommendations(skill_gap, resume_analysis, jd_analysis, llm)
+                skill_gap, _ = call_with_model_fallback(
+                    operation=lambda model_llm: enrich_skill_gap_with_recommendations(
+                        skill_gap, resume_analysis, jd_analysis, model_llm
+                    ),
+                    llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_PROFILE, model_name=m),
+                    primary_model=used_model,
+                )
                 sg_calls = 1
             except Exception as rec_exc:
                 # Keep deterministic skill gap results even if optional qualitative advice hits a 503/504 spike.
                 sg_calls = 0
                 recs_warning = get_friendly_error_message(rec_exc)
+            _ = active_llm
             sg_ms = (time.perf_counter() - t_sg) * 1000.0
 
             st.session_state.resume_analysis = resume_analysis
@@ -1680,16 +1695,19 @@ def render_roadmap_page() -> None:
             with st.spinner("Generating day-wise study roadmap..."):
                 try:
                     t_rm = time.perf_counter()
-                    llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_ROADMAP)
-                    new_rm = generate_preparation_roadmap(
-                        resume=resume,
-                        jd=jd,
-                        skill_gap=gap,
-                        available_days=days,
-                        hours_per_day=hours,
-                        llm=llm,
-                        study_material_names=st.session_state.study_sources,
+                    new_rm, used_rm_model = call_with_model_fallback(
+                        operation=lambda model_llm: generate_preparation_roadmap(
+                            resume=resume,
+                            jd=jd,
+                            skill_gap=gap,
+                            available_days=days,
+                            hours_per_day=hours,
+                            llm=model_llm,
+                            study_material_names=st.session_state.study_sources,
+                        ),
+                        llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_ROADMAP, model_name=m),
                     )
+                    _ = used_rm_model
                     rm_ms = (time.perf_counter() - t_rm) * 1000.0
                     st.session_state.roadmap = new_rm
                     st.session_state.roadmap_signature = compute_text_signature(days, hours)
@@ -1806,20 +1824,22 @@ def render_questions_page() -> None:
             with st.spinner("Generating interview questions..."):
                 try:
                     t_q = time.perf_counter()
-                    llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_QUESTIONS)
                     notes_docs = None
                     if st.session_state.vector_store is not None:
                         hint = f"{jd.job_title} {' '.join(jd.required_skills[:5])} interview questions"
                         notes_docs = retrieve_relevant_chunks(st.session_state.vector_store, hint, top_k=3)
-                    questions, llm_calls = generate_interview_questions(
-                        category=category,
-                        difficulty=difficulty,
-                        num_questions=int(num_q),
-                        resume=resume,
-                        jd=jd,
-                        skill_gap=gap,
-                        llm=llm,
-                        notes_docs=notes_docs,
+                    (questions, llm_calls), _ = call_with_model_fallback(
+                        operation=lambda model_llm: generate_interview_questions(
+                            category=category,
+                            difficulty=difficulty,
+                            num_questions=int(num_q),
+                            resume=resume,
+                            jd=jd,
+                            skill_gap=gap,
+                            llm=model_llm,
+                            notes_docs=notes_docs,
+                        ),
+                        llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_QUESTIONS, model_name=m),
                     )
                     q_ms = (time.perf_counter() - t_q) * 1000.0
                     st.session_state.interview_questions = questions
@@ -2117,17 +2137,19 @@ def render_mock_interview_page() -> None:
             with st.spinner("Generating question..."):
                 try:
                     t_mq = time.perf_counter()
-                    llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_MOCK)
                     asked = [item["question"] for item in st.session_state.mock_history]
                     if st.session_state.mock_current_q:
                         asked.append(st.session_state.mock_current_q.question)
-                    q = generate_mock_question(
-                        interview_type=interview_type,
-                        resume=resume,
-                        jd=jd,
-                        skill_gap=gap,
-                        asked_questions=asked,
-                        llm=llm,
+                    q, _ = call_with_model_fallback(
+                        operation=lambda model_llm: generate_mock_question(
+                            interview_type=interview_type,
+                            resume=resume,
+                            jd=jd,
+                            skill_gap=gap,
+                            asked_questions=asked,
+                            llm=model_llm,
+                        ),
+                        llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_MOCK, model_name=m),
                     )
                     record_perf_event(st.session_state.perf_log, "Mock question", (time.perf_counter() - t_mq) * 1000.0, llm_calls=1, cache_status="MISS")
                     st.session_state.mock_current_q = q
@@ -2163,13 +2185,15 @@ def render_mock_interview_page() -> None:
                 with st.spinner("Evaluating answer..."):
                     try:
                         t_ev = time.perf_counter()
-                        llm = get_reusable_llm(max_output_tokens=MAX_TOKENS_MOCK)
-                        feedback = evaluate_mock_answer(
-                            interview_type=st.session_state.mock_current_type,
-                            question=current_q.question,
-                            student_answer=student_answer,
-                            jd=jd,
-                            llm=llm,
+                        feedback, _ = call_with_model_fallback(
+                            operation=lambda model_llm: evaluate_mock_answer(
+                                interview_type=st.session_state.mock_current_type,
+                                question=current_q.question,
+                                student_answer=student_answer,
+                                jd=jd,
+                                llm=model_llm,
+                            ),
+                            llm_factory=lambda m: get_reusable_llm(max_output_tokens=MAX_TOKENS_MOCK, model_name=m),
                         )
                         record_perf_event(st.session_state.perf_log, "Mock evaluation", (time.perf_counter() - t_ev) * 1000.0, llm_calls=1, cache_status="MISS")
                         st.session_state.mock_last_feedback = feedback

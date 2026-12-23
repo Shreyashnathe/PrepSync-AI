@@ -24,6 +24,7 @@ from config import (
     DEFAULT_GEMINI_MODEL,
     DEFAULT_TEMPERATURE,
     DEFAULT_TOP_K,
+    FALLBACK_GEMINI_MODELS,
     INSUFFICIENT_INFO_MESSAGE,
     LLM_MAX_RETRIES,
     LLM_TIMEOUT_SECONDS,
@@ -75,6 +76,51 @@ class RAGResponse:
     standalone_query: str = ""
     explanation_mode: str = "Interview-ready answer"
     used_general_knowledge: bool = False
+
+
+def get_candidate_models(primary_model: str | None = None) -> list[str]:
+    """Return deduplicated ordered model list: configured primary, then healthy fallbacks."""
+    ordered: list[str] = []
+    for candidate in (primary_model or get_gemini_model(), *FALLBACK_GEMINI_MODELS):
+        name = (candidate or "").strip()
+        if name and name not in ordered:
+            ordered.append(name)
+    return ordered
+
+
+def is_transient_model_error(error: Exception) -> bool:
+    """Return True only for temporary load/timeout errors eligible for fallback."""
+    text = str(error).lower()
+    if any(perm in text for perm in ("api_key_invalid", "invalid api key", "permission_denied", "403", "401")):
+        return False
+    return any(
+        token in text
+        for token in ("503", "504", "unavailable", "deadline_exceeded", "high demand", "overloaded")
+    )
+
+
+def call_with_model_fallback(
+    operation: Any,
+    llm_factory: Any,
+    primary_model: str | None = None,
+) -> tuple[Any, str]:
+    """Execute an LLM operation with automatic fallback across backup models on 503/504 spikes.
+
+    Permanent errors (e.g., invalid API key) fail immediately without retrying.
+    """
+    candidates = get_candidate_models(primary_model)
+    last_error: Exception | None = None
+    for idx, model_name in enumerate(candidates):
+        try:
+            llm = llm_factory(model_name)
+            return operation(llm), model_name
+        except Exception as exc:
+            last_error = exc
+            has_next = idx < len(candidates) - 1
+            if not has_next or not is_transient_model_error(exc):
+                raise
+    assert last_error is not None
+    raise last_error
 
 
 def get_llm(

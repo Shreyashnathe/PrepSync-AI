@@ -18,7 +18,13 @@ from config import INSUFFICIENT_INFO_MESSAGE
 from src.document_loader import extract_jd_text, extract_resume_text, ingest_study_materials, load_local_file
 from src.profile_analyzer import analyze_resume_and_jd
 from src.question_generator import evaluate_mock_answer, generate_interview_questions
-from src.rag_chain import answer_study_question, needs_query_rewrite, stream_study_answer
+from src.rag_chain import (
+    answer_study_question,
+    call_with_model_fallback,
+    is_transient_model_error,
+    needs_query_rewrite,
+    stream_study_answer,
+)
 from src.roadmap_generator import build_roadmap_chain, enforce_time_budget
 from src.schemas import (
     InterviewQuestion,
@@ -343,6 +349,34 @@ class TestRoadmapAndSchemas(unittest.TestCase):
         self.assertEqual(meta["cited_source_ids"], [1])
         self.assertEqual(meta["llm_calls"], 1)
         self.assertIsNotNone(meta["ttft_ms"])
+
+    def test_model_fallback_on_503_and_no_fallback_on_auth_error(self) -> None:
+        self.assertTrue(is_transient_model_error(Exception("503 UNAVAILABLE high demand")))
+        self.assertTrue(is_transient_model_error(Exception("504 DEADLINE_EXCEEDED")))
+        self.assertFalse(is_transient_model_error(Exception("403 API_KEY_INVALID")))
+
+        tried: list[str] = []
+
+        def _op(model_name: str) -> str:
+            tried.append(model_name)
+            if len(tried) == 1:
+                raise RuntimeError("503 UNAVAILABLE")
+            return f"ok:{model_name}"
+
+        result, used = call_with_model_fallback(_op, llm_factory=lambda m: m, primary_model="gemini-3.5-flash")
+        self.assertEqual(result, "ok:gemini-3.5-flash-lite")
+        self.assertEqual(used, "gemini-3.5-flash-lite")
+        self.assertEqual(tried, ["gemini-3.5-flash", "gemini-3.5-flash-lite"])
+
+        auth_tried: list[str] = []
+
+        def _auth_fail(model_name: str) -> str:
+            auth_tried.append(model_name)
+            raise RuntimeError("API_KEY_INVALID")
+
+        with self.assertRaises(RuntimeError):
+            call_with_model_fallback(_auth_fail, llm_factory=lambda m: m, primary_model="gemini-3.5-flash")
+        self.assertEqual(auth_tried, ["gemini-3.5-flash"])
 
 
 class TestRAGSourcesAndErrors(unittest.TestCase):

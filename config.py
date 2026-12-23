@@ -22,6 +22,8 @@ APP_DESCRIPTION = (
 # Google Gemini API Configuration (verified fast active Flash-Lite model by default)
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+# Ordered backup models used automatically only on transient 503/504 load spikes.
+FALLBACK_GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3-flash-preview")
 DEFAULT_TEMPERATURE = 0.2  # Low temperature for consistent structured outputs & technical answers.
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
