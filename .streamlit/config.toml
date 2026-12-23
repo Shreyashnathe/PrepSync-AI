@@ -43,4 +43,7 @@ primaryColor = "#2563EB"
 
 [server]
 maxUploadSize = 25
-headless = false
+headless = true
+
+[browser]
+gatherUsageStats = false
