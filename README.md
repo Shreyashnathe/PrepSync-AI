@@ -186,7 +186,7 @@ python -m unittest discover -s tests -v
 - **Leaner prompts & retrieval:** Tighter templates (`-53.8%` chars), default `900 / 120` chunking, Jaccard near-duplicate filtering, query-aware resume/JD summaries, and `4,500`-char total RAG context cap.
 - **Token streaming & diagnostics:** Study Chat streams progressively via `st.write_stream` with real Time To First Token (`TTFT`) and a collapsed **Performance diagnostics** expander in the sidebar.
 
-### Measured Offline Benchmarks (`d:\DocDev AI\venv`, CPU)
+### Measured Offline Benchmarks (`PrepSync AI` local `venv`, CPU)
 
 | Operation | Previous | Optimized | Improvement |
 |-----------|----------|-----------|-------------|

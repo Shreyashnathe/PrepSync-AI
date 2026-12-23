@@ -1,1 +1,1 @@
-"""Automated test suite for DocuDev AI."""
+"""Automated test suite for PrepSync AI."""

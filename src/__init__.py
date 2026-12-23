@@ -1,1 +1,1 @@
-"""Core modules for the DocuDev AI RAG pipeline."""
+"""Core modules for the PrepSync AI RAG pipeline."""
