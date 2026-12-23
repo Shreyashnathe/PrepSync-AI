@@ -12,12 +12,15 @@ load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 # Application Branding
 APP_NAME = "PrepSync AI"
-APP_TAGLINE = "Personalized Preparation for Every Company and Every Role."
+APP_TAGLINE = "Personalized preparation for your next interview."
 APP_DESCRIPTION = (
-    "Analyze your resume against a target job description, uncover documented skill gaps, "
-    "build a realistic day-wise study roadmap, practice tailored interview questions, "
-    "and chat with a RAG-powered assistant grounded in your own study notes."
+    "PrepSync helps you understand what a company expects, identify the skills you need "
+    "to improve and create a personalized preparation plan based on your resume, job "
+    "description and study materials."
 )
+
+# Developer-only diagnostic mode (always OFF for normal students).
+DEVELOPER_MODE = os.getenv("DEVELOPER_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
 # Google Gemini API Configuration (verified fast active Flash-Lite model by default)
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -121,11 +124,12 @@ SUGGESTED_STUDY_QUESTIONS = [
     "What common mistakes should I avoid for topics covered in my study materials?",
 ]
 
+# Privacy notice shown to students in plain language.
 PRIVACY_NOTICE = (
-    "Privacy notice: Relevant text from your uploaded resume (with detected emails, phone "
-    "numbers, and personal URLs redacted), job description, and retrieved study-note chunks "
-    "are sent to the configured Google Gemini API for analysis. Files stay inside your current "
-    "session and are not saved permanently by this app."
+    "Relevant text from your resume (with detected email addresses, phone numbers and "
+    "personal links removed), job description and study materials is sent to the "
+    "configured AI service to prepare personalized results. Your files stay in this "
+    "current session and are not permanently saved."
 )
 
 
