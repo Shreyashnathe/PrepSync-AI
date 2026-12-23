@@ -18,6 +18,7 @@ from config import (
     MAX_FILE_SIZE_MB,
     MAX_HISTORY_MSG_CHARS,
     MAX_HISTORY_TURNS,
+    MAX_TOTAL_RAG_CONTEXT_CHARS,
 )
 
 # Common placeholder values users forget to replace in .env
@@ -135,15 +136,57 @@ def truncate_text(text: str, max_chars: int) -> str:
     return cleaned[:max_chars].rstrip() + "\n...[truncated]"
 
 
+def sha256_bytes(data: bytes) -> str:
+    """Compute a deterministic SHA-256 content hash for document deduplication."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def extract_usage_tokens(message: Any) -> int | None:
+    """Safely extract total token count from a LangChain AIMessage if exposed."""
+    usage = getattr(message, "usage_metadata", None)
+    if isinstance(usage, dict):
+        total = usage.get("total_tokens")
+        if isinstance(total, int):
+            return total
+    return None
+
+
+def record_perf_event(
+    perf_log: list[dict[str, Any]],
+    operation: str,
+    duration_ms: float,
+    llm_calls: int = 0,
+    cache_status: str = "",
+    ttft_ms: float | None = None,
+    tokens: int | None = None,
+    max_entries: int = 40,
+) -> None:
+    """Append a lightweight timing entry without storing document content or secrets."""
+    perf_log.append(
+        {
+            "Operation": operation,
+            "Duration (ms)": round(duration_ms, 1),
+            "LLM calls": llm_calls,
+            "Cache": cache_status or "—",
+            "TTFT (ms)": round(ttft_ms, 1) if ttft_ms is not None else "—",
+            "Tokens": tokens if tokens is not None else "—",
+        }
+    )
+    if len(perf_log) > max_entries:
+        del perf_log[:-max_entries]
+
+
 def format_docs_for_context(
     docs: Sequence[Document],
     max_chars_per_chunk: int = MAX_CONTEXT_CHARS_PER_CHUNK,
+    max_total_chars: int = MAX_TOTAL_RAG_CONTEXT_CHARS,
 ) -> str:
-    """Format retrieved LangChain Documents as numbered context blocks for RAG prompting."""
+    """Format retrieved LangChain Documents as numbered context blocks within a token budget."""
     if not docs:
         return "No relevant study material context was retrieved."
 
     blocks: list[str] = []
+    used_chars = 0
     for index, doc in enumerate(docs, start=1):
         meta = doc.metadata or {}
         source_name = meta.get("source") or "Unknown document"
@@ -157,7 +200,15 @@ def format_docs_for_context(
         text = (doc.page_content or "").strip()
         if len(text) > max_chars_per_chunk:
             text = text[:max_chars_per_chunk].rstrip() + "..."
-        blocks.append(f"{header}\n{text}")
+        block = f"{header}\n{text}"
+
+        remaining = max_total_chars - used_chars
+        if remaining <= 80:
+            break
+        if len(block) > remaining:
+            block = block[:remaining].rstrip() + "..."
+        blocks.append(block)
+        used_chars += len(block)
 
     return "\n\n---\n\n".join(blocks)
 
@@ -402,6 +453,16 @@ def get_friendly_error_message(error: Exception) -> str:
         return "Google Gemini API key is missing. Copy .env.example to .env and set GOOGLE_API_KEY."
     if "validation" in lower or "structured" in lower or "json" in lower:
         return "The AI returned an unexpected response format. Please retry the operation."
+    if "deadline_exceeded" in lower or "504" in lower:
+        return (
+            "The Gemini API timed out (504 Deadline Exceeded). Please retry, or switch "
+            "GEMINI_MODEL in your .env file to `gemini-3.5-flash-lite` for faster responses."
+        )
+    if "unavailable" in lower or "503" in lower or "high demand" in lower or "overloaded" in lower:
+        return (
+            "The configured Gemini model is temporarily experiencing high demand (503 Unavailable). "
+            "Wait a few seconds and retry, or set GEMINI_MODEL=gemini-3.5-flash-lite in .env."
+        )
     if "timeout" in lower or "timed out" in lower:
         return "The request timed out. Check your internet connection and try again."
     if "connection" in lower or "dns" in lower or "network" in lower or "failed to establish" in lower:

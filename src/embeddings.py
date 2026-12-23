@@ -2,29 +2,26 @@
 
 Why embeddings are required:
 Computers cannot directly compare the *meaning* of two sentences using raw text.
-An embedding model converts each chunk of text into a dense numerical vector
-(for all-MiniLM-L6-v2, a 384-dimensional vector) that captures semantic meaning.
-
-How embeddings support semantic similarity search:
-Sentences with similar meanings produce vectors that point in similar directions
-in vector space — even when they use different words (for example, "container
-image" vs "Docker build artifact"). FAISS compares the query vector against
-stored chunk vectors to quickly retrieve the most semantically relevant passages.
+An embedding model converts each chunk into a dense 384-dimensional vector
+capturing semantic meaning so FAISS can find conceptually similar passages.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from config import EMBEDDING_MODEL_NAME
+from config import EMBEDDING_BATCH_SIZE, EMBEDDING_MODEL_NAME
 
 
-def load_embedding_model(model_name: str = EMBEDDING_MODEL_NAME) -> Any:
-    """Initialize and return a local HuggingFaceEmbeddings model running on CPU.
+def load_embedding_model(
+    model_name: str = EMBEDDING_MODEL_NAME,
+    batch_size: int = EMBEDDING_BATCH_SIZE,
+) -> Any:
+    """Initialize a cached CPU HuggingFaceEmbeddings model with batched encoding.
 
-    Running embeddings locally avoids paying for a separate embedding API.
-    In app.py, this call is wrapped with @st.cache_resource so the model is
-    loaded once per server process instead of on every Streamlit rerun.
+    Normalizing vectors to unit length makes L2 distance equivalent to cosine similarity.
+    In app.py, this function is wrapped with @st.cache_resource so it runs only once
+    per application process instead of on every Streamlit rerun.
     """
     try:
         from langchain_huggingface import HuggingFaceEmbeddings
@@ -38,8 +35,10 @@ def load_embedding_model(model_name: str = EMBEDDING_MODEL_NAME) -> Any:
         return HuggingFaceEmbeddings(
             model_name=model_name,
             model_kwargs={"device": "cpu"},
-            # Normalizing vectors to unit length makes L2 distance equivalent to cosine similarity.
-            encode_kwargs={"normalize_embeddings": True},
+            encode_kwargs={
+                "normalize_embeddings": True,
+                "batch_size": max(1, int(batch_size)),
+            },
         )
     except Exception as exc:
         raise RuntimeError(

@@ -1,46 +1,45 @@
 [theme]
-base = "dark"
-primaryColor = "#7C5CFF"
-backgroundColor = "#070B14"
-secondaryBackgroundColor = "#0F172A"
-textColor = "#E8EEF8"
-linkColor = "#93C5FD"
-borderColor = "#1F2B47"
-codeBackgroundColor = "#0B1222"
-codeTextColor = "#E2E8F0"
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+textColor = "#111827"
+linkColor = "#2563EB"
+borderColor = "#E2E8F0"
+codeBackgroundColor = "#F1F5F9"
+codeTextColor = "#0F172A"
 
-dataframeBorderColor = "#1F2B47"
-dataframeHeaderBackgroundColor = "#131F38"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F8FAFC"
 
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
-headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap"
 codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
 baseFontSize = 14
 codeFontSize = "0.84rem"
-headingFontSizes = ["28px", "20px", "16px", "14px", "13px", "12px"]
-headingFontWeights = [700, 700, 600, 600, 600, 500]
-baseRadius = "10px"
-buttonRadius = "10px"
+headingFontSizes = ["26px", "19px", "15px", "14px", "13px", "12px"]
+headingFontWeights = [600, 600, 600, 500, 500, 500]
+baseRadius = "6px"
+buttonRadius = "6px"
 showWidgetBorder = true
 showSidebarBorder = true
 linkUnderline = false
 
-blueColor = "#60A5FA"
-violetColor = "#A78BFA"
-greenColor = "#34D399"
-orangeColor = "#FBBF24"
-redColor = "#F87171"
-grayColor = "#94A3B8"
+blueColor = "#2563EB"
+greenColor = "#15803D"
+orangeColor = "#B45309"
+redColor = "#DC2626"
+grayColor = "#64748B"
 
-chartCategoricalColors = ["#7C5CFF", "#34D399", "#F87171", "#60A5FA", "#FBBF24", "#94A3B8"]
+chartCategoricalColors = ["#2563EB", "#15803D", "#B45309", "#64748B", "#DC2626"]
 
 [theme.sidebar]
-backgroundColor = "#050912"
-secondaryBackgroundColor = "#0E1629"
-codeBackgroundColor = "#0B1222"
-textColor = "#E8EEF8"
-borderColor = "#1A2540"
-primaryColor = "#7C5CFF"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8FAFC"
+codeBackgroundColor = "#F1F5F9"
+textColor = "#111827"
+borderColor = "#E2E8F0"
+primaryColor = "#2563EB"
 
 [server]
 maxUploadSize = 25

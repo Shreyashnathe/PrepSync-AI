@@ -1,4 +1,4 @@
-"""Centralized configuration and environment settings for PrepSync AI."""
+"""Centralized configuration and performance-tuned settings for PrepSync AI."""
 
 from __future__ import annotations
 
@@ -19,17 +19,29 @@ APP_DESCRIPTION = (
     "and chat with a RAG-powered assistant grounded in your own study notes."
 )
 
-# Google Gemini API Configuration
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+# Google Gemini API Configuration (verified fast active Flash-Lite model by default)
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-DEFAULT_TEMPERATURE = 0.2  # Low temperature for consistent structured outputs and technical accuracy.
+DEFAULT_TEMPERATURE = 0.2  # Low temperature for consistent structured outputs & technical answers.
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
+
+# Task-specific output token caps to prevent runaway generation latency & cost.
+MAX_TOKENS_PROFILE = 1536
+MAX_TOKENS_SKILL_RECS = 700
+MAX_TOKENS_ROADMAP = 2200
+MAX_TOKENS_QUESTIONS = 2200
+MAX_TOKENS_RAG = 1000
+MAX_TOKENS_REWRITE = 96
+MAX_TOKENS_MOCK = 700
 
 # Local Hugging Face Embedding Model (runs locally on CPU — no paid embedding API needed).
 EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+EMBEDDING_BATCH_SIZE = 32  # Batched CPU inference avoids per-chunk overhead.
 
-# Text Chunking Defaults (characters)
-DEFAULT_CHUNK_SIZE = 1000
-DEFAULT_CHUNK_OVERLAP = 200
+# Text Chunking Defaults (tuned within 800-1000 / 100-150 for leaner chunks & lower overlap bloat).
+DEFAULT_CHUNK_SIZE = 900
+DEFAULT_CHUNK_OVERLAP = 120
 MIN_CHUNK_SIZE = 200
 MAX_CHUNK_SIZE = 4000
 MIN_CHUNK_OVERLAP = 0
@@ -39,6 +51,7 @@ MAX_CHUNK_OVERLAP = 1000
 DEFAULT_TOP_K = 4
 MIN_TOP_K = 1
 MAX_TOP_K = 10
+DEDUP_SIMILARITY_THRESHOLD = 0.80  # Filter near-duplicate overlapping chunks from context.
 
 # Preparation Time Limits
 DEFAULT_PREP_DAYS = 7
@@ -48,11 +61,15 @@ DEFAULT_HOURS_PER_DAY = 3.0
 MIN_HOURS_PER_DAY = 0.5
 MAX_HOURS_PER_DAY = 14.0
 
-# Conversation & Context Limits
-MAX_HISTORY_TURNS = 4
-MAX_HISTORY_MSG_CHARS = 600
-MAX_CONTEXT_CHARS_PER_CHUNK = 2000
-MAX_PROFILE_TEXT_CHARS = 30_000  # Keep resume/JD prompt inputs bounded.
+# Conversation & Context Limits (bounded to reduce prompt tokens and latency).
+MAX_HISTORY_TURNS = 3
+MAX_HISTORY_MSG_CHARS = 450
+MAX_CONTEXT_CHARS_PER_CHUNK = 1200
+MAX_TOTAL_RAG_CONTEXT_CHARS = 4500
+MAX_PROFILE_TEXT_CHARS = 24_000
+
+# Bounded concurrency for parallel LLM calls (avoids hitting free/tier rate limits).
+MAX_PARALLEL_LLM_CALLS = 3
 
 # Upload Security Limits
 RESUME_ALLOWED_EXTENSIONS = (".pdf", ".txt")

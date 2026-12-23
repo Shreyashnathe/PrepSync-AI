@@ -1,22 +1,25 @@
 """Parallel structured extraction for student resumes and target job descriptions.
 
 Demonstrates LangChain's `RunnableParallel` and `with_structured_output(PydanticModel)`.
+Uses one structured call per document instead of separate skill/project/experience calls.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from langchain_core.runnables import Runnable, RunnableParallel
 
-from config import MAX_PROFILE_TEXT_CHARS
+from config import MAX_PARALLEL_LLM_CALLS, MAX_PROFILE_TEXT_CHARS
 from src.prompts import JD_EXTRACTION_PROMPT, RESUME_EXTRACTION_PROMPT
 from src.schemas import JobDescriptionAnalysis, ResumeAnalysis
 from src.utils import truncate_text
 
+_QUERY_WORD_PATTERN = re.compile(r"[a-z0-9#+.]{2,}")
+
 
 def _ensure_model(result: Any, model_cls: type[Any]) -> Any:
-    """Validate structured output into the expected Pydantic model class."""
     if isinstance(result, model_cls):
         return result
     if isinstance(result, dict):
@@ -25,14 +28,10 @@ def _ensure_model(result: Any, model_cls: type[Any]) -> Any:
 
 
 def build_profile_analysis_chain(llm: Any) -> Runnable:
-    """Build a RunnableParallel chain that analyzes resume and JD independently."""
+    """Build a bounded RunnableParallel chain analyzing resume and JD concurrently."""
     resume_chain = RESUME_EXTRACTION_PROMPT | llm.with_structured_output(ResumeAnalysis)
     jd_chain = JD_EXTRACTION_PROMPT | llm.with_structured_output(JobDescriptionAnalysis)
-
-    return RunnableParallel(
-        resume=resume_chain,
-        jd=jd_chain,
-    )
+    return RunnableParallel(resume=resume_chain, jd=jd_chain)
 
 
 def analyze_resume_and_jd(
@@ -57,13 +56,14 @@ def analyze_resume_and_jd(
             "jd_text": cleaned_jd,
             "company_name": (company_name or "").strip() or "Not specified",
             "job_role": (job_role or "").strip() or "Not specified",
-        }
+        },
+        config={"max_concurrency": min(2, MAX_PARALLEL_LLM_CALLS)},
     )
 
     resume_analysis: ResumeAnalysis = _ensure_model(output["resume"], ResumeAnalysis)
     jd_analysis: JobDescriptionAnalysis = _ensure_model(output["jd"], JobDescriptionAnalysis)
 
-    # Ensure combined technical_skills always includes categorized skills (deduplicated).
+    # Deduplicate combined skills deterministically in Python.
     combined: list[str] = []
     seen: set[str] = set()
     for skill in (
@@ -79,7 +79,6 @@ def analyze_resume_and_jd(
             seen.add(clean_skill.lower())
     resume_analysis.technical_skills = combined
 
-    # Honor explicit user-entered company/role while falling back to JD-extracted values.
     if (company_name or "").strip():
         jd_analysis.company_name = company_name.strip()
     if (job_role or "").strip():
@@ -88,41 +87,48 @@ def analyze_resume_and_jd(
     return resume_analysis, jd_analysis
 
 
-def summarize_profile_for_prompt(resume: ResumeAnalysis) -> str:
-    """Create a compact factual summary of the resume for downstream RAG/question prompts."""
+def _prioritize_by_query(items: list[str], query: str, limit: int) -> list[str]:
+    """Keep query-matching items first so compact RAG prompts stay relevant."""
+    if not query or len(items) <= limit:
+        return items[:limit]
+    q_words = set(_QUERY_WORD_PATTERN.findall(query.lower()))
+    if not q_words:
+        return items[:limit]
+    scored = sorted(
+        items,
+        key=lambda item: sum(1 for w in q_words if w in item.lower()),
+        reverse=True,
+    )
+    return scored[:limit]
+
+
+def summarize_profile_for_prompt(resume: ResumeAnalysis, query: str = "") -> str:
+    """Create a tight factual resume slice for RAG prompts (avoids token bloat)."""
     parts: list[str] = []
-    if resume.education:
-        parts.append("Education: " + "; ".join(resume.education[:3]))
     if resume.technical_skills:
-        parts.append("Skills: " + ", ".join(resume.technical_skills[:30]))
+        skills = _prioritize_by_query(resume.technical_skills, query, limit=15)
+        parts.append("Skills: " + ", ".join(skills))
     if resume.projects:
-        proj_lines = [
-            f"- {p.name} ({', '.join(p.technologies) if p.technologies else 'tech not specified'}): {p.description}"
-            for p in resume.projects[:6]
+        proj_texts = [
+            f"{p.name} ({', '.join(p.technologies[:5])})" if p.technologies else p.name
+            for p in resume.projects
         ]
-        parts.append("Projects:\n" + "\n".join(proj_lines))
+        parts.append("Projects: " + "; ".join(_prioritize_by_query(proj_texts, query, limit=3)))
     if resume.internships:
-        parts.append("Internships:\n- " + "\n- ".join(resume.internships[:4]))
-    if resume.work_experience:
-        parts.append("Experience:\n- " + "\n- ".join(resume.work_experience[:4]))
-    if resume.certifications:
-        parts.append("Certifications: " + ", ".join(resume.certifications[:6]))
-    return "\n".join(parts) if parts else "No structured resume details provided yet."
+        parts.append("Internships: " + "; ".join(resume.internships[:2]))
+    return "\n".join(parts) if parts else "Not provided."
 
 
-def summarize_jd_for_prompt(jd: JobDescriptionAnalysis) -> str:
-    """Create a compact summary of the target job description for downstream prompts."""
+def summarize_jd_for_prompt(jd: JobDescriptionAnalysis, query: str = "") -> str:
+    """Create a tight summary of target JD requirements for RAG prompts."""
     parts: list[str] = []
-    if jd.company_name:
-        parts.append(f"Company: {jd.company_name}")
-    if jd.job_title:
-        parts.append(f"Role: {jd.job_title}")
     if jd.required_skills:
-        parts.append("Required skills: " + ", ".join(jd.required_skills[:25]))
+        req = _prioritize_by_query(jd.required_skills, query, limit=12)
+        parts.append("Required: " + ", ".join(req))
     if jd.preferred_skills:
-        parts.append("Preferred skills: " + ", ".join(jd.preferred_skills[:15]))
+        pref = _prioritize_by_query(jd.preferred_skills, query, limit=6)
+        parts.append("Preferred: " + ", ".join(pref))
     if jd.responsibilities:
-        parts.append("Key responsibilities:\n- " + "\n- ".join(jd.responsibilities[:6]))
-    if jd.domain_knowledge:
-        parts.append("Domain knowledge: " + ", ".join(jd.domain_knowledge[:12]))
-    return "\n".join(parts) if parts else "No structured job description details provided yet."
+        resp = _prioritize_by_query(jd.responsibilities, query, limit=3)
+        parts.append("Responsibilities: " + "; ".join(resp))
+    return "\n".join(parts) if parts else "Not provided."

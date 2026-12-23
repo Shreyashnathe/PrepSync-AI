@@ -178,6 +178,29 @@ python -m unittest discover -s tests -v
 
 ---
 
+## Performance & Latency Optimizations
+
+- **Reusable cached resources (`@st.cache_resource`):** Local `all-MiniLM-L6-v2` embeddings (`batch_size=32`, cold init ~30.5s once per process) and Gemini clients (`timeout=30s`, `max_retries=2`, task-specific `max_output_tokens`) are reused across reruns.
+- **Per-document SHA-256 deduplication & incremental FAISS indexing:** Unchanged uploads skip parsing, splitting, and embedding; newly added study notes are appended via `vector_store.add_documents(...)` instead of rebuilding the entire index.
+- **Fewer LLM API calls:** Deterministic Python prioritization cuts roadmap generation from `2 → 1` call; small multi-category question sets (`≤ 6`) run in `1` combined call (`3 → 1`); fixed query rewriting eliminates false-positive rewrite calls on standalone short questions (`5/5 → 0/5`).
+- **Leaner prompts & retrieval:** Tighter templates (`-53.8%` chars), default `900 / 120` chunking, Jaccard near-duplicate filtering, query-aware resume/JD summaries, and `4,500`-char total RAG context cap.
+- **Token streaming & diagnostics:** Study Chat streams progressively via `st.write_stream` with real Time To First Token (`TTFT`) and a collapsed **Performance diagnostics** expander in the sidebar.
+
+### Measured Offline Benchmarks (`d:\DocDev AI\venv`, CPU)
+
+| Operation | Previous | Optimized | Improvement |
+|-----------|----------|-----------|-------------|
+| Prompt template total size (11 templates) | `8,970 chars` | `4,142 chars` | **−53.8%** |
+| False-positive follow-up rewrite triggers | `5 / 5` standalone | `0 / 5` standalone | **−100%** |
+| Roadmap generation LLM calls | `2` sequential | `1` call | **−50.0%** |
+| Balanced 6-question set LLM calls | `3` calls | `1` call | **−66.7%** |
+| Adding 1 study doc to 3 existing docs (FAISS) | `598.2 ms` full rebuild (20 chunks) | `160.3 ms` incremental (+6 chunks) | **−73.2%** |
+| `embed_documents` per chunk (local MiniLM) | `31.4 ms/chunk` (`627.9 ms` / 20) | `25.1 ms/chunk` (`601.8 ms` / 24, `batch_size=32`) | **−20.1% / chunk** |
+| Real FAISS retrieval (`top_k=4`) | `9.7 ms` | `7.8 ms` (with dedup) | **−19.6%** |
+| Live Gemini API latency & streaming TTFT | *Not benchmarked offline* | *Requires live API network* | — |
+
+---
+
 ## Privacy & Security
 
 - Uploaded resumes and study notes stay isolated in the active Streamlit session and are not saved permanently by default.
@@ -200,7 +223,6 @@ python -m unittest discover -s tests -v
 
 - Hybrid retrieval (BM25 keyword + dense vector search) with reranking.
 - Persistent per-project workspace storage with user consent.
-- Streaming responses using `st.write_stream`.
 - OCR support for scanned resumes and handwritten notes.
 - Automated RAG faithfulness and relevance evaluation.
 

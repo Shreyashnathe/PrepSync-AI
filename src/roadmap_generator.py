@@ -1,18 +1,17 @@
-"""Sequential LangChain workflow for generating realistic day-wise study roadmaps.
+"""Optimized preparation roadmap generator (single LLM call + deterministic priority).
 
-Pipeline:
-  Skill Gap Analysis -> Topic Prioritization Chain -> Structured Roadmap Chain
-                     -> Deterministic Time-Budget Enforcement (Python)
+Previously, roadmap generation made 2 sequential LLM calls (topic prioritization -> schedule).
+Topic prioritization follows deterministic rules, so computing it in Python cuts roadmap
+LLM API calls by 50% (2 -> 1) and eliminates an entire network round-trip.
 """
 
 from __future__ import annotations
 
 from typing import Any, Sequence
 
-from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import Runnable, RunnableLambda
 
-from src.prompts import ROADMAP_GENERATION_PROMPT, TOPIC_PRIORITIZATION_PROMPT
+from src.prompts import ROADMAP_GENERATION_PROMPT
 from src.schemas import (
     JobDescriptionAnalysis,
     PreparationRoadmap,
@@ -23,15 +22,49 @@ from src.schemas import (
 from src.utils import validate_preparation_time
 
 
+def build_prioritized_topic_plan(
+    resume: ResumeAnalysis,
+    jd: JobDescriptionAnalysis,
+    skill_gap: SkillGapAnalysis,
+    study_material_names: Sequence[str] | None = None,
+) -> str:
+    """Deterministically rank preparation topics in <1 ms (saves 1 full LLM call)."""
+    lines: list[str] = []
+    rank = 1
+
+    def _add(priority: str, label: str, items: Sequence[str]) -> None:
+        nonlocal rank
+        if not items:
+            return
+        lines.append(f"{rank}. [{priority}] {label}: {', '.join(items)}")
+        rank += 1
+
+    # Rule 1: Missing or unverified mandatory skills (highest priority)
+    _add("High", "Missing/unverified required skills", skill_gap.missing_required_skills)
+    # Rule 2: Partially matched skills to verify and strengthen
+    _add("High", "Partially matched skills to verify", skill_gap.partially_matched_skills)
+    # Rule 3: Core technical responsibilities from the JD
+    _add("High", "JD technical responsibilities", jd.responsibilities[:5])
+    # Rule 4: Revision of existing matched required skills
+    _add("Medium", "Revise matched required skills", skill_gap.matched_required_skills)
+    # Rule 5: Resume & project-based interview preparation
+    project_names = [p.name for p in resume.projects[:5]]
+    _add("Medium", "Resume & project deep dive", project_names)
+    # Rule 6: Preferred skills, HR prep & mock interview revision (lower priority)
+    _add("Low", "Preferred skills (if time permits)", skill_gap.missing_preferred_skills[:5])
+    lines.append(f"{rank}. [Low] HR, behavioral (STAR) & final mock revision")
+
+    if study_material_names:
+        lines.append(f"Available uploaded study files: {', '.join(study_material_names)}")
+    return "\n".join(lines)
+
+
 def enforce_time_budget(
     roadmap: PreparationRoadmap,
     available_days: int,
     hours_per_day: float,
 ) -> PreparationRoadmap:
-    """Guarantee scheduled study hours never exceed the student's real time budget.
-
-    Any sessions that exceed daily or total capacity are cleanly moved to `deferred_topics`.
-    """
+    """Guarantee scheduled study hours never exceed the student's real time budget."""
     total_budget = round(available_days * hours_per_day, 2)
     day_totals: dict[int, float] = {d: 0.0 for d in range(1, available_days + 1)}
     accepted: list[StudySession] = []
@@ -43,7 +76,6 @@ def enforce_time_budget(
         duration = round(max(0.5, float(session.duration_hours)), 1)
 
         if running_total + duration <= total_budget + 1e-6:
-            # Place on requested day if it fits, otherwise pack into the first day with room.
             target_day = None
             if day_totals[day] + duration <= hours_per_day + 1e-6:
                 target_day = day
@@ -59,7 +91,6 @@ def enforce_time_budget(
                 running_total += duration
                 continue
 
-        # Overflow session is explicitly deferred instead of creating an unrealistic schedule.
         if session.topic not in deferred:
             deferred.append(session.topic)
 
@@ -78,15 +109,22 @@ def enforce_time_budget(
 
 
 def build_roadmap_chain(llm: Any) -> Runnable:
-    """Compose a sequential LCEL chain: prioritize topics -> generate roadmap."""
-    prioritize_chain = TOPIC_PRIORITIZATION_PROMPT | llm | StrOutputParser()
+    """Build a single-call LCEL roadmap chain (uses deterministic prioritization if missing)."""
     roadmap_chain = ROADMAP_GENERATION_PROMPT | llm.with_structured_output(PreparationRoadmap)
 
-    def _merge_priorities(payload: dict[str, Any]) -> dict[str, Any]:
-        prioritized = prioritize_chain.invoke(payload)
-        return {**payload, "prioritized_topics": prioritized}
+    def _ensure_priorities(payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("prioritized_topics"):
+            return payload
+        fallback = (
+            f"1. [High] Missing required: {payload.get('missing_required', 'None')}\n"
+            f"2. [High] Responsibilities: {payload.get('responsibilities', 'Not specified')}\n"
+            f"3. [Medium] Revise matched: {payload.get('matched_required', 'None')}\n"
+            f"4. [Medium] Projects: {payload.get('projects', 'None')}\n"
+            "5. [Low] HR & final revision"
+        )
+        return {**payload, "prioritized_topics": fallback}
 
-    return RunnableLambda(_merge_priorities) | roadmap_chain
+    return RunnableLambda(_ensure_priorities) | roadmap_chain
 
 
 def generate_preparation_roadmap(
@@ -98,7 +136,7 @@ def generate_preparation_roadmap(
     llm: Any,
     study_material_names: Sequence[str] | None = None,
 ) -> PreparationRoadmap:
-    """Generate and time-validate a personalized day-wise placement roadmap."""
+    """Generate and time-validate a personalized roadmap using 1 structured LLM call."""
     is_valid, err = validate_preparation_time(available_days, hours_per_day)
     if not is_valid:
         raise ValueError(err)
@@ -107,7 +145,7 @@ def generate_preparation_roadmap(
     hours = float(hours_per_day)
     total_hours = round(days * hours, 2)
     study_files_str = ", ".join(study_material_names) if study_material_names else "None uploaded"
-    projects_str = ", ".join(p.name for p in resume.projects) or "None listed"
+    prioritized_plan = build_prioritized_topic_plan(resume, jd, skill_gap, study_material_names)
 
     chain = build_roadmap_chain(llm)
     raw = chain.invoke(
@@ -117,13 +155,8 @@ def generate_preparation_roadmap(
             "available_days": days,
             "hours_per_day": hours,
             "total_hours": total_hours,
-            "missing_required": ", ".join(skill_gap.missing_required_skills) or "None",
-            "partial_matches": ", ".join(skill_gap.partially_matched_skills) or "None",
-            "matched_required": ", ".join(skill_gap.matched_required_skills) or "None",
-            "missing_preferred": ", ".join(skill_gap.missing_preferred_skills) or "None",
-            "responsibilities": "; ".join(jd.responsibilities[:8]) or "Not specified",
-            "projects": projects_str,
             "study_files": study_files_str,
+            "prioritized_topics": prioritized_plan,
         }
     )
 

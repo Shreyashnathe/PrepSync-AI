@@ -18,8 +18,8 @@ from config import INSUFFICIENT_INFO_MESSAGE
 from src.document_loader import extract_jd_text, extract_resume_text, ingest_study_materials, load_local_file
 from src.profile_analyzer import analyze_resume_and_jd
 from src.question_generator import evaluate_mock_answer, generate_interview_questions
-from src.rag_chain import answer_study_question
-from src.roadmap_generator import enforce_time_budget
+from src.rag_chain import answer_study_question, needs_query_rewrite, stream_study_answer
+from src.roadmap_generator import build_roadmap_chain, enforce_time_budget
 from src.schemas import (
     InterviewQuestion,
     InterviewQuestionSet,
@@ -49,7 +49,12 @@ from src.utils import (
     validate_preparation_time,
     validate_uploaded_file,
 )
-from src.vector_store import create_vector_store, retrieve_relevant_chunks
+from src.vector_store import (
+    add_chunks_to_vector_store,
+    create_vector_store,
+    deduplicate_retrieved_chunks,
+    retrieve_relevant_chunks,
+)
 
 
 class _DummyUpload:
@@ -259,14 +264,85 @@ class TestRoadmapAndSchemas(unittest.TestCase):
         self.assertEqual(jd.required_skills, ["Java", "Docker"])
 
         gap = analyze_skill_gap_deterministic(res, jd)
-        qs = generate_interview_questions(
+        qs, calls_used = generate_interview_questions(
             "Technical & Project (Parallel)", "Intermediate", 2, res, jd, gap, llm
         )
-        self.assertEqual(len(qs), 2)
+        self.assertEqual(len(qs), 1)
+        self.assertEqual(calls_used, 1)  # Combined single call for small balanced sets (<= 6)
         self.assertIn("Predicted", questions_to_markdown(qs))
+
+        # Larger multi-category set (> 6) executes bounded RunnableParallel
+        qs_large, calls_large = generate_interview_questions(
+            "All Categories (Balanced)", "Intermediate", 8, res, jd, gap, llm
+        )
+        self.assertGreaterEqual(len(qs_large), 1)
+        self.assertEqual(calls_large, 3)
 
         fb = evaluate_mock_answer("Technical", "Why Docker?", "Consistent environments", jd, llm)
         self.assertEqual(fb.practice_score, 8)
+
+    def test_roadmap_uses_single_llm_call(self) -> None:
+        call_counter = {"count": 0}
+
+        class _CountingLLM:
+            def with_structured_output(self, _schema):
+                def _run(_inp):
+                    call_counter["count"] += 1
+                    return PreparationRoadmap(sessions=[StudySession(day=1, topic="Docker", duration_hours=2.0)])
+                return RunnableLambda(_run)
+
+        chain = build_roadmap_chain(_CountingLLM())
+        out = chain.invoke(
+            {
+                "company_name": "Nimbus",
+                "job_role": "Backend",
+                "available_days": 2,
+                "hours_per_day": 2.0,
+                "total_hours": 4.0,
+                "study_files": "notes.md",
+                "missing_required": "Docker",
+            }
+        )
+        self.assertEqual(call_counter["count"], 1)
+        self.assertEqual(len(out.sessions), 1)
+
+    def test_needs_query_rewrite_skips_standalone_short_questions(self) -> None:
+        hist = [
+            {"role": "user", "content": "Explain Spring Boot"},
+            {"role": "assistant", "content": "Spring Boot simplifies Java apps."},
+        ]
+        for q in ["What is Docker?", "Explain Redis", "Define ACID properties", "What are HTTP status codes?"]:
+            self.assertFalse(needs_query_rewrite(q, hist), f"Should NOT rewrite standalone: {q}")
+        for q in ["How does it work?", "What about indexing?", "Elaborate on that"]:
+            self.assertTrue(needs_query_rewrite(q, hist), f"Should rewrite follow-up: {q}")
+
+    def test_incremental_faiss_add_and_deduplication(self) -> None:
+        emb = FakeEmbeddings(size=384)
+        doc1 = Document(page_content="Docker packages applications into containers.", metadata={"source": "a.md", "chunk_id": "a1"})
+        store = create_vector_store([doc1], emb)
+        doc2 = Document(page_content="Redis caches hot API responses in memory.", metadata={"source": "b.md", "chunk_id": "b1"})
+        store = add_chunks_to_vector_store(store, [doc2], emb)
+        hits = retrieve_relevant_chunks(store, "Redis cache", top_k=2)
+        self.assertEqual(len(hits), 2)
+
+        dup_docs = [
+            Document(page_content="Docker packages applications into portable containers.", metadata={"source": "a.md"}),
+            Document(page_content="Docker packages applications into portable containers.", metadata={"source": "a.md"}),
+            Document(page_content="PostgreSQL uses B-Tree indexes for faster reads.", metadata={"source": "b.md"}),
+        ]
+        deduped = deduplicate_retrieved_chunks(dup_docs)
+        self.assertEqual(len(deduped), 2)
+
+    def test_stream_study_answer_yields_tokens_and_metadata(self) -> None:
+        chunks = split_documents([Document(page_content="Redis is an in-memory cache.", metadata={"source": "notes.md"})])
+        store = create_vector_store(chunks, FakeEmbeddings(size=384))
+        fake_llm = RunnableLambda(lambda _p: AIMessage(content="Redis caches data [Source 1]."))
+        gen, meta = stream_study_answer("What is Redis?", store, fake_llm, top_k=1)
+        output = "".join(gen)
+        self.assertIn("Redis", output)
+        self.assertEqual(meta["cited_source_ids"], [1])
+        self.assertEqual(meta["llm_calls"], 1)
+        self.assertIsNotNone(meta["ttft_ms"])
 
 
 class TestRAGSourcesAndErrors(unittest.TestCase):
